@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f4c780">
+<title>かげあそび / Shadow Play</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{width:100%;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:none;
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Maru Gothic ProN","Yu Gothic","Helvetica Neue",sans-serif;
+    background:#0a0e16;color:#2a2236;}
+  canvas#stage{display:block;width:100%;height:100%;position:fixed;inset:0;}
+
+  .hud{position:fixed;inset:0;pointer-events:none;z-index:5;}
+  .hud > *{pointer-events:auto;}
+
+  /* Top bar: lang + back */
+  .topbar{position:absolute;top:max(8px,env(safe-area-inset-top));left:0;right:0;
+    display:flex;justify-content:space-between;align-items:center;padding:8px 14px;}
+  .iconbtn{background:rgba(255,255,255,.85);border:0;border-radius:18px;padding:8px 14px;
+    font:600 14px/1 inherit;color:#3a2e4a;backdrop-filter:blur(6px);
+    box-shadow:0 2px 8px rgba(40,30,60,.18);cursor:pointer;}
+  .iconbtn:active{transform:translateY(1px);}
+  .iconbtn[hidden]{display:none;}
+
+  /* Status pill */
+  .statuspill{position:absolute;top:max(56px,calc(env(safe-area-inset-top) + 50px));
+    left:50%;transform:translateX(-50%);
+    background:rgba(255,255,255,.85);border-radius:22px;padding:8px 16px;
+    font:600 14px/1.2 inherit;color:#3a2e4a;text-align:center;
+    box-shadow:0 2px 10px rgba(40,30,60,.18);max-width:88vw;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;}
+  .statuspill .stars{margin-left:6px;color:#e7a900;}
+
+  /* Title screen */
+  .titlescreen{position:absolute;inset:0;display:flex;flex-direction:column;
+    justify-content:center;align-items:center;gap:18px;padding:24px;text-align:center;
+    background:linear-gradient(180deg,#a9d8e8 0%,#e8d3a3 55%,#cba07a 100%);
+    transition:opacity .35s ease;}
+  .titlescreen.hidden{opacity:0;pointer-events:none;}
+  .titlescreen h1{font-size:clamp(36px,9vw,64px);font-weight:800;color:#3a2e4a;
+    letter-spacing:.04em;text-shadow:2px 3px 0 rgba(255,255,255,.55);}
+  .titlescreen p{font-size:clamp(15px,3.6vw,18px);color:#5a4a64;margin-bottom:8px;max-width:340px;line-height:1.55;}
+  .modes{display:flex;flex-direction:column;gap:14px;width:min(86vw,340px);}
+  .modebtn{background:#fff8e8;border:3px solid #3a2e4a;border-radius:18px;
+    padding:18px 16px;font:700 18px/1.3 inherit;color:#3a2e4a;cursor:pointer;
+    box-shadow:0 4px 0 #3a2e4a;transition:transform .08s ease,box-shadow .08s ease;
+    display:flex;align-items:center;justify-content:flex-start;gap:14px;text-align:left;}
+  .modebtn:active{transform:translateY(3px);box-shadow:0 1px 0 #3a2e4a;}
+  .modebtn .mb-emoji{font-size:32px;flex-shrink:0;}
+  .modebtn .mb-label{flex:1;}
+  .modebtn .mb-sub{display:block;font-size:12px;font-weight:500;color:#6c5d80;margin-top:3px;}
+  .credit{font-size:11px;color:#5a4a64;opacity:.7;margin-top:6px;}
+
+  /* Reward burst */
+  .reward{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%) scale(.6);
+    font:800 clamp(36px,11vw,72px)/1 inherit;color:#fff8d6;text-shadow:0 4px 0 #c97a1f,0 0 24px #ffe28a;
+    opacity:0;pointer-events:none;transition:opacity .25s ease,transform .35s cubic-bezier(.2,1.4,.6,1);}
+  .reward.show{opacity:1;transform:translate(-50%,-50%) scale(1);}
+
+  /* hint chip near bottom */
+  .hint{position:absolute;left:50%;bottom:max(20px,env(safe-area-inset-bottom));
+    transform:translateX(-50%);background:rgba(58,46,74,.78);color:#fff8e8;
+    border-radius:22px;padding:9px 16px;font:600 13px/1.3 inherit;
+    box-shadow:0 2px 8px rgba(0,0,0,.18);max-width:88vw;text-align:center;
+    opacity:0;transition:opacity .35s ease;pointer-events:none;}
+  .hint.show{opacity:1;}
+
+  @media (max-height:560px){
+    .titlescreen{gap:10px;}
+    .titlescreen h1{font-size:42px;}
+    .modes{gap:10px;}
+    .modebtn{padding:12px 14px;}
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<div class="hud">
+  <div class="topbar">
+    <button class="iconbtn" id="backBtn" hidden>← <span data-i18n="back">もどる</span></button>
+    <span></span>
+    <button class="iconbtn" id="langBtn">🌐 EN</button>
+  </div>
+  <div class="statuspill" id="statusPill" hidden></div>
+  <div class="reward" id="rewardEl">⭐</div>
+  <div class="hint" id="hintEl"></div>
+</div>
+
+<div class="titlescreen" id="titleScreen">
+  <h1 data-i18n="title">かげあそび</h1>
+  <p data-i18n="lead">おひさまを ゆびで うごかすと、<br>すべての かげが いっぺんに のびたり ちぢんだり します。</p>
+  <div class="modes">
+    <button class="modebtn" data-mode="free">
+      <span class="mb-emoji">☀️</span>
+      <span class="mb-label">
+        <span data-i18n="modeFree">じゆうにあそぶ</span>
+        <span class="mb-sub" data-i18n="modeFreeSub">おひさまを すきに うごかしてみよう</span>
+      </span>
+    </button>
+    <button class="modebtn" data-mode="match">
+      <span class="mb-emoji">🎯</span>
+      <span class="mb-label">
+        <span data-i18n="modeMatch">かげあわせ</span>
+        <span class="mb-sub" data-i18n="modeMatchSub">おてほんの かげ に ぴったりに しよう</span>
+      </span>
+    </button>
+    <button class="modebtn" data-mode="hide">
+      <span class="mb-emoji">🦔</span>
+      <span class="mb-label">
+        <span data-i18n="modeHide">かくれんぼ</span>
+        <span class="mb-sub" data-i18n="modeHideSub">もぐらさんを かげで かくして あげよう</span>
+      </span>
+    </button>
+  </div>
+  <p class="credit" data-i18n="age">4〜8さい・データはとらない・1まいHTML</p>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   かげあそび (Kage Asobi) — Shadow Play
+   A real-time shadow projection sandbox for ages 4–8.
+   ============================================================ */
+
+/* ---------- i18n ---------- */
+const I18N = {
+  ja: {
+    title:"かげあそび",
+    lead:"おひさまを ゆびで うごかすと、<br>すべての かげが いっぺんに のびたり ちぢんだり します。",
+    modeFree:"じゆうにあそぶ", modeFreeSub:"おひさまを すきに うごかしてみよう",
+    modeMatch:"かげあわせ",   modeMatchSub:"おてほんの かげ に ぴったりに しよう",
+    modeHide:"かくれんぼ",    modeHideSub:"もぐらさんを かげで かくして あげよう",
+    back:"もどる",
+    age:"4〜8さい・データはとらない・1まいHTML",
+    /* status */
+    statusFree:"おひさまを ゆびで うごかしてみよう",
+    statusMatchPre:"おてほんの かげ（うすいむらさき）に あわせよう",
+    statusMatchOK:"そう！ぴったり！",
+    statusHide:["もぐらさんを かげに いれて","あと {n} びょう…","もういっこ！"],
+    statusHidePre:"おひさまを うごかして もぐらを かげに いれよう",
+    /* hints (rotating) */
+    hintFree:[
+      "おひさまが ひくいと かげは ながーくなるよ",
+      "おひさまが まうえに あるとき かげは いちばん みじかい",
+      "ひだりに おひさま → かげは みぎへ",
+      "みぎに おひさま → かげは ひだりへ"
+    ],
+    hintMatch:[
+      "おてほんの かげと ぴったり かさなれば クリア",
+      "おひさまの たかさと よこの ばしょ、りょうほう だいじ",
+      "せが たかい ものは とおくまで かげを のばすよ"
+    ],
+    hintHide:[
+      "もぐらは あかるい ところが きらい",
+      "おおきな きの かげが かくれやすい",
+      "ぴったり 3びょう かげに いれば クリア"
+    ],
+    rewardWords:["やった！","すごい！","ばっちり！","おお！"],
+    levelDone:"ぜんぶクリア！おめでとう！"
+  },
+  en: {
+    title:"Shadow Play",
+    lead:"Drag the sun. All the shadows<br>stretch and shrink at the same time.",
+    modeFree:"Free Play", modeFreeSub:"Drag the sun anywhere",
+    modeMatch:"Match the Shadow", modeMatchSub:"Line up your shadow with the target",
+    modeHide:"Hide and Seek", modeHideSub:"Help the mole hide in the shadow",
+    back:"Back",
+    age:"Ages 4–8 · No data collected · One-page HTML",
+    statusFree:"Drag the sun with your finger",
+    statusMatchPre:"Match the faint purple target shadow",
+    statusMatchOK:"Yes! Perfect!",
+    statusHide:["Keep the mole in the shadow","{n} more sec…","One more!"],
+    statusHidePre:"Move the sun so the mole falls into shadow",
+    hintFree:[
+      "When the sun is low, shadows grow long",
+      "When the sun is overhead, shadows are shortest",
+      "Sun on the left → shadow falls right",
+      "Sun on the right → shadow falls left"
+    ],
+    hintMatch:[
+      "Overlap your shadow with the target to clear",
+      "Both the sun's height and side matter",
+      "Tall things cast longer shadows"
+    ],
+    hintHide:[
+      "Moles dislike bright spots",
+      "Big trees give wider shade",
+      "Stay 3 seconds in shadow to clear"
+    ],
+    rewardWords:["Yes!","Great!","Nice!","Wow!"],
+    levelDone:"All cleared! Wonderful!"
+  }
+};
+
+let LANG = (navigator.language||"ja").startsWith("en") ? "en" : "ja";
+
+function applyI18n(){
+  document.documentElement.lang = LANG;
+  document.querySelectorAll("[data-i18n]").forEach(el=>{
+    const k = el.getAttribute("data-i18n");
+    const t = I18N[LANG][k];
+    if(t!=null) el.innerHTML = t;
+  });
+  langBtn.textContent = LANG==="ja" ? "🌐 EN" : "🌐 JA";
+}
+
+/* ---------- Canvas + viewport ---------- */
+const cv = document.getElementById("stage");
+const ctx = cv.getContext("2d");
+let DPR=1, W=0, H=0;
+function resize(){
+  DPR = Math.max(1, Math.min(2.5, window.devicePixelRatio||1));
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cv.style.width = W + "px";
+  cv.style.height = H + "px";
+  cv.width = Math.floor(W*DPR);
+  cv.height = Math.floor(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  layoutScene();
+}
+window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", ()=>setTimeout(resize,120));
+
+/* ---------- HUD elements ---------- */
+const titleScreen = document.getElementById("titleScreen");
+const langBtn = document.getElementById("langBtn");
+const backBtn = document.getElementById("backBtn");
+const statusPill = document.getElementById("statusPill");
+const rewardEl = document.getElementById("rewardEl");
+const hintEl = document.getElementById("hintEl");
+
+/* ---------- State ---------- */
+const state = {
+  mode: null,           // "free" | "match" | "hide" | null (title)
+  sun: {x:0, y:0, r:36},
+  groundY: 0,
+  scene: null,          // current scene description
+  level: 0,             // for match/hide progression
+  hideTimer: 0,         // ms accumulated in shadow (hide mode)
+  matchOK: false,
+  totalLevels: 4,
+  cleared: false,
+  flashCelebration: 0,  // ms remaining
+  particles: [],
+  birds: [],
+  hints: {timer:0, idx:0}
+};
+
+/* ---------- Scenes ---------- */
+/* Each object has a "silhouette" array of [x,y] points relative to its base.
+   Base is at (objX, groundY). y is upward in object-local coords (we'll flip when projecting).
+   Heights kept moderate so shadows don't rocket off-screen at low sun. */
+
+function makeTreeSilhouette(scale=1){
+  // Trunk (small rect) + crown (rough oval polygon)
+  const s = scale;
+  const trunk = [
+    [-7*s, 0], [-7*s, -50*s], [7*s, -50*s], [7*s, 0]
+  ];
+  const crown = [];
+  const N = 14, rx = 36*s, ry = 38*s, cy = -86*s;
+  for(let i=0;i<N;i++){
+    const a = -Math.PI + (i/(N-1))*Math.PI; // top half-ellipse-like
+    const x = Math.cos(a)*rx;
+    const y = cy + Math.sin(a)*ry;
+    crown.push([x,y]);
+  }
+  // Combine: tree silhouette as outer outline
+  // (left trunk side, then around crown left→top→right, then right trunk side)
+  return [
+    [-7*s, 0],
+    [-7*s, -50*s],
+    ...crown,            // ends at right-mid of crown
+    [7*s, -50*s],
+    [7*s, 0]
+  ];
+}
+
+function makeRockSilhouette(scale=1){
+  const s = scale;
+  return [
+    [-32*s, 0],
+    [-30*s, -18*s],
+    [-18*s, -28*s],
+    [-2*s, -32*s],
+    [14*s, -28*s],
+    [26*s, -20*s],
+    [30*s, -8*s],
+    [32*s, 0]
+  ];
+}
+
+function makeFenceSilhouette(){
+  // Rectangle for one post (narrow tall) — multiple posts placed separately
+  return [
+    [-4, 0], [-4, -42], [4, -42], [4, 0]
+  ];
+}
+
+function makeFlowerSilhouette(scale=1){
+  const s = scale;
+  // Stem (thin rectangle) + flower head (5-petal star-ish)
+  const stem = [
+    [-2*s, 0], [-2*s, -42*s], [2*s, -42*s], [2*s, 0]
+  ];
+  const head = [];
+  const N = 14, rx = 14*s, ry = 14*s, cy = -54*s;
+  for(let i=0;i<N;i++){
+    const a = -Math.PI + (i/(N-1))*Math.PI;
+    head.push([Math.cos(a)*rx, cy + Math.sin(a)*ry]);
+  }
+  return [
+    [-2*s, 0],
+    [-2*s, -42*s],
+    ...head,
+    [2*s, -42*s],
+    [2*s, 0]
+  ];
+}
+
+function makeHouseSilhouette(scale=1){
+  const s = scale;
+  return [
+    [-40*s, 0],
+    [-40*s, -44*s],
+    [-40*s, -54*s],   // wall corner
+    [0, -84*s],       // roof peak
+    [40*s, -54*s],
+    [40*s, -44*s],
+    [40*s, 0]
+  ];
+}
+
+/* Build scene definition for given mode/level */
+function buildScene(mode, level=0){
+  // base scene shared
+  const objects = [];
+  if(mode==="free"){
+    // Cozy meadow with a tree, rock, fence, flower
+    objects.push({type:"tree", x:0.30, color:"#5a3a26", crown:"#3a8a4a", scale:1.0});
+    objects.push({type:"rock", x:0.62, color:"#7a7382", scale:1.0});
+    objects.push({type:"flower", x:0.78, color:"#3a8a4a", head:"#e76787", scale:1.0});
+    objects.push({type:"fence", x:0.16});
+    objects.push({type:"fence", x:0.20});
+    objects.push({type:"fence", x:0.24});
+  } else if(mode==="match"){
+    // 4 progressive levels — each with a unique scene + target
+    const LEVELS = [
+      {
+        objs:[{type:"tree", x:0.45, scale:1.0, color:"#5a3a26", crown:"#3a8a4a"}],
+        targetSun:{xR:0.22, yR:0.30}   // target sun position (relative)
+      },
+      {
+        objs:[
+          {type:"tree", x:0.30, scale:.9, color:"#5a3a26", crown:"#3a8a4a"},
+          {type:"rock", x:0.65, scale:1.1, color:"#7a7382"}
+        ],
+        targetSun:{xR:0.78, yR:0.42}
+      },
+      {
+        objs:[
+          {type:"house", x:0.40, scale:1.0, color:"#d09060", roof:"#864c2c"},
+          {type:"flower", x:0.72, scale:1.0, color:"#3a8a4a", head:"#e76787"}
+        ],
+        targetSun:{xR:0.18, yR:0.18}
+      },
+      {
+        objs:[
+          {type:"tree", x:0.24, scale:.85, color:"#5a3a26", crown:"#3a8a4a"},
+          {type:"tree", x:0.74, scale:.85, color:"#5a3a26", crown:"#3a8a4a"},
+          {type:"rock", x:0.50, scale:.9, color:"#7a7382"}
+        ],
+        targetSun:{xR:0.50, yR:0.10}   // overhead
+      }
+    ];
+    const lv = LEVELS[level%LEVELS.length];
+    objects.push(...lv.objs);
+    return {objects, targetSun: lv.targetSun};
+  } else if(mode==="hide"){
+    // Several levels with a tree and a mole that wants shadow
+    const LEVELS = [
+      {
+        objs:[{type:"tree", x:0.35, scale:1.1, color:"#5a3a26", crown:"#3a8a4a"}],
+        moleX: 0.62
+      },
+      {
+        objs:[
+          {type:"tree", x:0.30, scale:1.0, color:"#5a3a26", crown:"#3a8a4a"},
+          {type:"rock", x:0.66, scale:1.0, color:"#7a7382"}
+        ],
+        moleX: 0.50
+      },
+      {
+        objs:[{type:"house", x:0.32, scale:1.05, color:"#d09060", roof:"#864c2c"}],
+        moleX: 0.70
+      },
+      {
+        objs:[
+          {type:"tree", x:0.20, scale:.9, color:"#5a3a26", crown:"#3a8a4a"},
+          {type:"tree", x:0.78, scale:.9, color:"#5a3a26", crown:"#3a8a4a"}
+        ],
+        moleX: 0.50
+      }
+    ];
+    const lv = LEVELS[level%LEVELS.length];
+    objects.push(...lv.objs);
+    return {objects, moleX: lv.moleX};
+  }
+  return {objects};
+}
+
+function layoutScene(){
+  state.groundY = Math.floor(H*0.78);
+  // Default sun position when scene starts
+  if(state.sun.x===0 && state.sun.y===0){
+    state.sun.x = W*0.5;
+    state.sun.y = H*0.22;
+  } else {
+    // Keep proportional on resize
+    const xR = state.sun.x / Math.max(1, prevW||W);
+    const yR = state.sun.y / Math.max(1, prevH||H);
+    state.sun.x = Math.min(W*0.95, Math.max(W*0.05, xR*W));
+    state.sun.y = Math.min(state.groundY-40, Math.max(20, yR*H));
+  }
+  prevW = W; prevH = H;
+  state.sun.r = Math.max(28, Math.min(46, W*0.075));
+  // Birds (subtle, 0–2 of them flapping)
+  if(state.birds.length===0){
+    state.birds.push({x:Math.random()*W, y:H*0.18+Math.random()*60, v:0.3+Math.random()*.4, ph:Math.random()*Math.PI*2});
+    state.birds.push({x:Math.random()*W, y:H*0.12+Math.random()*70, v:0.25+Math.random()*.45, ph:Math.random()*Math.PI*2});
+  }
+}
+let prevW=0, prevH=0;
+
+/* ---------- Helpers: math ---------- */
+/* Visual shadow projection: silhouette points (lx, ly) where ly<=0 (above ground).
+   For drawing, we tilt the projection onto the ground PLANE viewed at a slight angle,
+   so the shadow appears as a flattened decal on the ground (kid-friendly side view).
+   Horizontal offset uses directional-light approx: dx_per_h = (baseX - sx) / (groundY - sy).
+   Vertical compression COMPRESS makes the shadow look "lying flat". */
+const SHADOW_COMPRESS = 0.24;
+function projectPolygon(silhouette, baseX, sun, groundY){
+  const sx = sun.x, sy = sun.y;
+  const dxPerH = (baseX - sx) / Math.max(1, groundY - sy);
+  const out = [];
+  for(let i=0;i<silhouette.length;i++){
+    const [lx, ly] = silhouette[i];
+    const h = -ly;          // height above ground (>=0)
+    const X = baseX + lx + h * dxPerH;
+    const Y = groundY + h * SHADOW_COMPRESS;
+    out.push([X, Y]);
+  }
+  return out;
+}
+
+/* Logical horizontal extent on the ground (NOT depth-compressed) — used for hit testing
+   things like a mole standing on the ground. Returns {xMin, xMax} of the projected silhouette
+   collapsed to y = groundY. */
+function shadowXExtent(silhouette, baseX, sun, groundY){
+  const sx = sun.x, sy = sun.y;
+  const dxPerH = (baseX - sx) / Math.max(1, groundY - sy);
+  let xMin = Infinity, xMax = -Infinity;
+  for(let i=0;i<silhouette.length;i++){
+    const [lx, ly] = silhouette[i];
+    const h = -ly;
+    const X = baseX + lx + h * dxPerH;
+    if(X < xMin) xMin = X;
+    if(X > xMax) xMax = X;
+  }
+  return {xMin, xMax};
+}
+
+function pointInPolygon(px, py, poly){
+  let inside=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const xi=poly[i][0], yi=poly[i][1];
+    const xj=poly[j][0], yj=poly[j][1];
+    const intersect = ((yi>py)!==(yj>py)) && (px < (xj-xi)*(py-yi)/((yj-yi)||1e-9)+xi);
+    if(intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function polyBounds(poly){
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const p of poly){
+    if(p[0]<minX) minX=p[0];
+    if(p[0]>maxX) maxX=p[0];
+    if(p[1]<minY) minY=p[1];
+    if(p[1]>maxY) maxY=p[1];
+  }
+  return {minX,maxX,minY,maxY};
+}
+
+/* Distance between two sun positions, normalized to viewport */
+function sunDistanceR(a, b){
+  const dx = (a.x-b.x)/W;
+  const dy = (a.y-b.y)/H;
+  return Math.sqrt(dx*dx + dy*dy);
+}
+
+/* ---------- Drawing ---------- */
+function skyColors(sun){
+  // sun.y in [0, groundY]. Higher (smaller y) = brighter day. Closer to ground = orange/dusk.
+  const t = Math.max(0, Math.min(1, (sun.y / state.groundY)));
+  // t=0: high noon. t=1: at horizon (sunset)
+  // Sun also affects horizontal warmth slightly
+  const top = mixColor("#9bd0ec","#3a3a6e", t*0.55);  // sky top: blue → deep blue at dusk
+  const mid = mixColor("#cae8f4","#f6a06b", t);       // mid: light blue → orange
+  const bot = mixColor("#dff2f7","#f6c4a0", t);       // near horizon
+  return {top, mid, bot};
+}
+function mixColor(a, b, t){
+  const ca = hex2rgb(a), cb = hex2rgb(b);
+  const r = Math.round(ca[0] + (cb[0]-ca[0])*t);
+  const g = Math.round(ca[1] + (cb[1]-ca[1])*t);
+  const bv = Math.round(ca[2] + (cb[2]-ca[2])*t);
+  return `rgb(${r},${g},${bv})`;
+}
+function hex2rgb(h){
+  const n = parseInt(h.slice(1),16);
+  return [(n>>16)&255,(n>>8)&255,n&255];
+}
+
+function drawSky(){
+  const {top, mid, bot} = skyColors(state.sun);
+  const grd = ctx.createLinearGradient(0,0,0,state.groundY);
+  grd.addColorStop(0, top);
+  grd.addColorStop(0.55, mid);
+  grd.addColorStop(1, bot);
+  ctx.fillStyle = grd;
+  ctx.fillRect(0,0,W,state.groundY);
+  // Soft warm halo around sun
+  const sun = state.sun;
+  const haloR = state.sun.r * 4.8;
+  const halo = ctx.createRadialGradient(sun.x, sun.y, sun.r*.6, sun.x, sun.y, haloR);
+  halo.addColorStop(0, "rgba(255,238,180,0.55)");
+  halo.addColorStop(0.5, "rgba(255,210,140,0.18)");
+  halo.addColorStop(1, "rgba(255,210,140,0)");
+  ctx.fillStyle = halo;
+  ctx.fillRect(0,0,W, state.groundY+haloR);
+}
+
+function drawClouds(){
+  // 2-3 simple white clouds. Position by hash of W to be stable.
+  const cs = [
+    {x: W*0.18, y: H*0.12, s: 0.85},
+    {x: W*0.78, y: H*0.20, s: 0.7},
+    {x: W*0.55, y: H*0.07, s: 0.6}
+  ];
+  ctx.fillStyle = "rgba(255,255,255,0.86)";
+  for(const c of cs){
+    ctx.beginPath();
+    ctx.arc(c.x-22*c.s, c.y, 18*c.s, 0, Math.PI*2);
+    ctx.arc(c.x, c.y-6*c.s, 22*c.s, 0, Math.PI*2);
+    ctx.arc(c.x+22*c.s, c.y, 18*c.s, 0, Math.PI*2);
+    ctx.arc(c.x+8*c.s, c.y+6*c.s, 16*c.s, 0, Math.PI*2);
+    ctx.arc(c.x-8*c.s, c.y+6*c.s, 16*c.s, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawBirds(dt){
+  ctx.strokeStyle = "rgba(58,46,74,0.6)";
+  ctx.lineWidth = 2;
+  for(const b of state.birds){
+    b.x += b.v;
+    if(b.x > W+30) b.x = -30;
+    b.ph += dt*0.006;
+    const flap = Math.sin(b.ph)*4;
+    ctx.beginPath();
+    ctx.moveTo(b.x-8, b.y+flap);
+    ctx.quadraticCurveTo(b.x-3, b.y-flap*1.2, b.x, b.y);
+    ctx.quadraticCurveTo(b.x+3, b.y-flap*1.2, b.x+8, b.y+flap);
+    ctx.stroke();
+  }
+}
+
+function drawGround(){
+  const h = H - state.groundY;
+  const g = ctx.createLinearGradient(0, state.groundY, 0, H);
+  // Slight tint depending on sun
+  const t = Math.max(0, Math.min(1, (state.sun.y / state.groundY)));
+  const top = mixColor("#9ec984","#cf996a", t*0.7);
+  const bot = mixColor("#5a8a4f","#4a3a2a", t*0.6);
+  g.addColorStop(0, top);
+  g.addColorStop(1, bot);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, state.groundY, W, h);
+  // Thin ground line
+  ctx.strokeStyle = "rgba(58,46,74,.18)";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0,state.groundY); ctx.lineTo(W, state.groundY); ctx.stroke();
+  // Subtle grass tufts (a few)
+  const seed = 7;
+  ctx.fillStyle = "rgba(58,46,74,.15)";
+  for(let i=0;i<14;i++){
+    const x = ((i*131 + seed*17) % W);
+    const y = state.groundY + 3 + ((i*73)%9);
+    ctx.fillRect(x, y, 2, 2);
+  }
+}
+
+function silhouetteFor(obj){
+  if(obj._sil) return obj._sil;
+  const s = obj.scale || 1;
+  if(obj.type==="tree")    obj._sil = makeTreeSilhouette(s);
+  else if(obj.type==="rock") obj._sil = makeRockSilhouette(s);
+  else if(obj.type==="fence")obj._sil = makeFenceSilhouette();
+  else if(obj.type==="flower") obj._sil = makeFlowerSilhouette(s);
+  else if(obj.type==="house")  obj._sil = makeHouseSilhouette(s);
+  return obj._sil;
+}
+
+/* draw all shadows (so they layer under all objects) */
+function drawShadows(scene){
+  const gy = state.groundY;
+  ctx.save();
+  // Soft purple shadow, multiplicative-feel
+  ctx.fillStyle = "rgba(40,28,60,0.42)";
+  for(const obj of scene.objects){
+    const baseX = obj.x * W;
+    const sil = silhouetteFor(obj);
+    const proj = projectPolygon(sil, baseX, state.sun, gy);
+    drawPoly(proj);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPoly(poly){
+  ctx.beginPath();
+  ctx.moveTo(poly[0][0], poly[0][1]);
+  for(let i=1;i<poly.length;i++){
+    ctx.lineTo(poly[i][0], poly[i][1]);
+  }
+  ctx.closePath();
+}
+
+/* draw an object on top of its shadow */
+function drawObject(obj){
+  const baseX = obj.x * W;
+  const gy = state.groundY;
+  if(obj.type==="tree"){
+    const s = obj.scale||1;
+    // trunk
+    ctx.fillStyle = obj.color || "#5a3a26";
+    roundRect(baseX-7*s, gy-50*s, 14*s, 50*s, 3);
+    ctx.fill();
+    // crown
+    ctx.fillStyle = obj.crown || "#3a8a4a";
+    ctx.beginPath();
+    ctx.ellipse(baseX, gy-86*s, 36*s, 38*s, 0, 0, Math.PI*2);
+    ctx.fill();
+    // crown highlight
+    ctx.fillStyle = "rgba(255,255,255,0.18)";
+    ctx.beginPath();
+    ctx.ellipse(baseX-12*s, gy-94*s, 14*s, 10*s, -0.4, 0, Math.PI*2);
+    ctx.fill();
+  } else if(obj.type==="rock"){
+    const s = obj.scale||1;
+    ctx.fillStyle = obj.color || "#7a7382";
+    drawPoly([
+      [baseX-32*s, gy],
+      [baseX-30*s, gy-18*s],
+      [baseX-18*s, gy-28*s],
+      [baseX-2*s, gy-32*s],
+      [baseX+14*s, gy-28*s],
+      [baseX+26*s, gy-20*s],
+      [baseX+30*s, gy-8*s],
+      [baseX+32*s, gy]
+    ]);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.beginPath();
+    ctx.ellipse(baseX-6*s, gy-20*s, 14*s, 6*s, -0.4, 0, Math.PI*2);
+    ctx.fill();
+  } else if(obj.type==="fence"){
+    ctx.fillStyle = "#a87e58";
+    roundRect(baseX-4, gy-42, 8, 42, 2);
+    ctx.fill();
+    ctx.fillStyle = "#7a5836";
+    roundRect(baseX-4, gy-42, 8, 4, 1.5);
+    ctx.fill();
+  } else if(obj.type==="flower"){
+    const s = obj.scale||1;
+    ctx.fillStyle = obj.color || "#3a8a4a";
+    roundRect(baseX-2*s, gy-42*s, 4*s, 42*s, 2);
+    ctx.fill();
+    // small leaf
+    ctx.beginPath();
+    ctx.ellipse(baseX-7*s, gy-26*s, 7*s, 4*s, -0.5, 0, Math.PI*2);
+    ctx.fill();
+    // bloom
+    ctx.fillStyle = obj.head || "#e76787";
+    for(let i=0;i<6;i++){
+      const a = i/6*Math.PI*2;
+      ctx.beginPath();
+      ctx.ellipse(baseX + Math.cos(a)*8*s, gy - 54*s + Math.sin(a)*8*s, 7*s, 7*s, 0, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#fff8a8";
+    ctx.beginPath();
+    ctx.arc(baseX, gy-54*s, 6*s, 0, Math.PI*2);
+    ctx.fill();
+  } else if(obj.type==="house"){
+    const s = obj.scale||1;
+    // Walls
+    ctx.fillStyle = obj.color || "#d09060";
+    ctx.fillRect(baseX-40*s, gy-54*s, 80*s, 54*s);
+    // Roof
+    ctx.fillStyle = obj.roof || "#864c2c";
+    ctx.beginPath();
+    ctx.moveTo(baseX-44*s, gy-54*s);
+    ctx.lineTo(baseX, gy-84*s);
+    ctx.lineTo(baseX+44*s, gy-54*s);
+    ctx.closePath();
+    ctx.fill();
+    // Door
+    ctx.fillStyle = "#5a3a26";
+    ctx.fillRect(baseX-8*s, gy-30*s, 16*s, 30*s);
+    // Window
+    ctx.fillStyle = "#fff8a8";
+    ctx.fillRect(baseX-26*s, gy-42*s, 12*s, 12*s);
+    ctx.fillRect(baseX+14*s, gy-42*s, 12*s, 12*s);
+    ctx.strokeStyle = "#5a3a26"; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(baseX-20*s, gy-42*s); ctx.lineTo(baseX-20*s, gy-30*s);
+    ctx.moveTo(baseX-26*s, gy-36*s); ctx.lineTo(baseX-14*s, gy-36*s);
+    ctx.moveTo(baseX+20*s, gy-42*s); ctx.lineTo(baseX+20*s, gy-30*s);
+    ctx.moveTo(baseX+14*s, gy-36*s); ctx.lineTo(baseX+26*s, gy-36*s);
+    ctx.stroke();
+  }
+}
+
+function roundRect(x,y,w,h,r){
+  r = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+}
+
+function drawSun(){
+  const sun = state.sun;
+  // Rays
+  const rayLen = sun.r * 1.7;
+  ctx.strokeStyle = "rgba(255,210,90,0.9)";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  const t = performance.now()*0.0008;
+  for(let i=0;i<10;i++){
+    const a = i/10*Math.PI*2 + t;
+    const x1 = sun.x + Math.cos(a)*(sun.r+8);
+    const y1 = sun.y + Math.sin(a)*(sun.r+8);
+    const x2 = sun.x + Math.cos(a)*(sun.r+rayLen);
+    const y2 = sun.y + Math.sin(a)*(sun.r+rayLen);
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  }
+  // Disc
+  const grd = ctx.createRadialGradient(sun.x-sun.r*0.3, sun.y-sun.r*0.3, sun.r*0.2, sun.x, sun.y, sun.r);
+  grd.addColorStop(0, "#fff8c0");
+  grd.addColorStop(1, "#f6a14a");
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(sun.x, sun.y, sun.r, 0, Math.PI*2); ctx.fill();
+  // Face
+  ctx.fillStyle = "#5a3a26";
+  ctx.beginPath(); ctx.arc(sun.x-sun.r*0.32, sun.y-sun.r*0.10, sun.r*0.10, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(sun.x+sun.r*0.32, sun.y-sun.r*0.10, sun.r*0.10, 0, Math.PI*2); ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#5a3a26";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(sun.x, sun.y+sun.r*0.18, sun.r*0.30, 0.15*Math.PI, 0.85*Math.PI);
+  ctx.stroke();
+  // Pulse halo when being dragged
+  if(state.dragging){
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sun.x, sun.y, sun.r + 6 + Math.sin(performance.now()*0.012)*3, 0, Math.PI*2);
+    ctx.stroke();
+  }
+}
+
+/* Match-mode target shadow */
+function drawTargetShadow(scene){
+  if(!scene.targetSun) return;
+  const ts = {x: scene.targetSun.xR * W, y: scene.targetSun.yR * H};
+  ctx.save();
+  // Filled faint pink-purple
+  ctx.fillStyle = "rgba(180,100,200,0.22)";
+  for(const obj of scene.objects){
+    const baseX = obj.x * W;
+    const sil = silhouetteFor(obj);
+    const proj = projectPolygon(sil, baseX, ts, state.groundY);
+    drawPoly(proj); ctx.fill();
+  }
+  // Dashed outline on top for visibility
+  ctx.strokeStyle = "rgba(120,40,150,0.85)";
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([7,4]);
+  for(const obj of scene.objects){
+    const baseX = obj.x * W;
+    const sil = silhouetteFor(obj);
+    const proj = projectPolygon(sil, baseX, ts, state.groundY);
+    drawPoly(proj); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // Target sun marker (ghost sun outline so kid sees where to drag)
+  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.beginPath(); ctx.arc(ts.x, ts.y, 14, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = "rgba(120,40,150,0.85)";
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([5,4]);
+  ctx.beginPath(); ctx.arc(ts.x, ts.y, 14, 0, Math.PI*2); ctx.stroke();
+  ctx.setLineDash([]);
+  // Hint arrow from current sun toward target if far
+  const d = sunDistanceR(state.sun, ts);
+  if(d > 0.15){
+    ctx.strokeStyle = "rgba(120,40,150,0.45)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3,5]);
+    ctx.beginPath();
+    ctx.moveTo(state.sun.x, state.sun.y);
+    ctx.lineTo(ts.x, ts.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+/* hide-mode mole + state */
+function drawMole(scene){
+  if(!scene.moleX) return;
+  const mx = scene.moleX * W;
+  const my = state.groundY;
+  // Determine if mole is in any shadow
+  const inShadow = isPointInAnyShadow(mx, my-2, scene);
+  scene._inShadow = inShadow;
+  // Body
+  ctx.save();
+  if(inShadow){
+    ctx.fillStyle = "#5e4664";
+  } else {
+    // Squinting in sun
+    ctx.fillStyle = "#7a5e80";
+  }
+  ctx.beginPath();
+  ctx.ellipse(mx, my-12, 22, 14, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Head (small bump on left)
+  ctx.beginPath();
+  ctx.ellipse(mx-18, my-10, 10, 9, 0, 0, Math.PI*2);
+  ctx.fill();
+  // Nose
+  ctx.fillStyle = "#ff9aa6";
+  ctx.beginPath();
+  ctx.arc(mx-26, my-10, 3, 0, Math.PI*2);
+  ctx.fill();
+  // Eye (squint if in sun)
+  ctx.fillStyle = "#1d1230";
+  if(inShadow){
+    ctx.beginPath();
+    ctx.arc(mx-19, my-12, 1.4, 0, Math.PI*2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = "#1d1230"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(mx-22, my-12); ctx.lineTo(mx-16, my-12);
+    ctx.stroke();
+  }
+  // Tiny paws
+  ctx.fillStyle = "#ff9aa6";
+  ctx.beginPath();
+  ctx.arc(mx-6, my-1, 2.4, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath();
+  ctx.arc(mx+6, my-1, 2.4, 0, Math.PI*2); ctx.fill();
+  // Sun-stress indicator
+  if(!inShadow){
+    ctx.fillStyle = "rgba(255,80,40,0.85)";
+    ctx.font = "bold 16px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("！", mx, my-30);
+  } else {
+    ctx.fillStyle = "rgba(60,160,80,0.85)";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("zZz", mx, my-30);
+  }
+  ctx.restore();
+}
+
+function isPointInAnyShadow(x, y, scene){
+  for(const obj of scene.objects){
+    const baseX = obj.x * W;
+    const sil = silhouetteFor(obj);
+    const ext = shadowXExtent(sil, baseX, state.sun, state.groundY);
+    // Mole stands at groundY; check it's within the shadow's horizontal extent
+    // and within a reasonable y band around groundY.
+    if(x >= ext.xMin && x <= ext.xMax && Math.abs(y - state.groundY) <= 10) return true;
+  }
+  return false;
+}
+
+/* particle bursts on success */
+function spawnReward(){
+  const colors = ["#ffd95a","#ff9aa6","#7ad6c2","#bda6ff","#fff8c0"];
+  for(let i=0;i<26;i++){
+    const a = Math.random()*Math.PI*2;
+    const v = 1.4 + Math.random()*3.6;
+    state.particles.push({
+      x: W/2, y: H*0.42,
+      vx: Math.cos(a)*v, vy: Math.sin(a)*v - 1.5,
+      life: 1100 + Math.random()*500,
+      age: 0,
+      color: colors[(Math.random()*colors.length)|0],
+      r: 3 + Math.random()*4
+    });
+  }
+}
+function drawParticles(dt){
+  for(let i=state.particles.length-1;i>=0;i--){
+    const p = state.particles[i];
+    p.age += dt;
+    if(p.age >= p.life){ state.particles.splice(i,1); continue; }
+    p.vy += 0.06; // gravity
+    p.x += p.vx;
+    p.y += p.vy;
+    const alpha = 1 - p.age/p.life;
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- Audio (light, for clear feedback) ---------- */
+let audioCtx = null;
+function ensureAudio(){
+  if(!audioCtx){
+    try { audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }
+    catch(e){ audioCtx = null; }
+  }
+  if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+function tone(freq, dur=0.25, type="sine", gain=0.10){
+  if(!audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(t0); o.stop(t0 + dur + 0.03);
+}
+function playReward(){
+  ensureAudio();
+  if(!audioCtx) return;
+  const seq = [523, 659, 784, 1046];
+  seq.forEach((f,i)=> setTimeout(()=>tone(f, 0.20, "triangle", 0.13), i*80));
+}
+function playMatch(){ ensureAudio(); tone(880, 0.10, "sine", 0.08); }
+function playPick(){ ensureAudio(); tone(440, 0.07, "sine", 0.06); }
+
+/* ---------- Input ---------- */
+state.dragging = false;
+
+function getPointer(ev){
+  let cx, cy;
+  if(ev.touches && ev.touches[0]){ cx = ev.touches[0].clientX; cy = ev.touches[0].clientY; }
+  else { cx = ev.clientX; cy = ev.clientY; }
+  return {x: cx, y: cy};
+}
+cv.addEventListener("pointerdown", (ev)=>{
+  if(!state.mode) return;
+  const p = {x:ev.clientX, y:ev.clientY};
+  // Begin drag if near sun (or anywhere on sky)
+  const dx = p.x - state.sun.x, dy = p.y - state.sun.y;
+  const dist = Math.sqrt(dx*dx+dy*dy);
+  if(dist < state.sun.r * 2.5 || p.y < state.groundY - 20){
+    state.dragging = true;
+    moveSunTo(p.x, p.y);
+    cv.setPointerCapture(ev.pointerId);
+    ensureAudio();
+  }
+});
+cv.addEventListener("pointermove", (ev)=>{
+  if(!state.dragging) return;
+  moveSunTo(ev.clientX, ev.clientY);
+});
+cv.addEventListener("pointerup", (ev)=>{
+  state.dragging = false;
+  try { cv.releasePointerCapture(ev.pointerId); } catch(e){}
+});
+cv.addEventListener("pointercancel", ()=>{ state.dragging = false; });
+
+function moveSunTo(x, y){
+  state.sun.x = Math.max(state.sun.r+4, Math.min(W - state.sun.r - 4, x));
+  state.sun.y = Math.max(state.sun.r+4, Math.min(state.groundY - state.sun.r - 30, y));
+}
+
+/* ---------- Mode logic ---------- */
+function startMode(mode){
+  state.mode = mode;
+  state.level = 0;
+  state.matchOK = false;
+  state.hideTimer = 0;
+  state.cleared = false;
+  state.scene = buildScene(mode, 0);
+  // Reset sun to sky middle on mode start
+  state.sun.x = W*0.55;
+  state.sun.y = H*0.30;
+  state.particles.length = 0;
+  titleScreen.classList.add("hidden");
+  backBtn.hidden = false;
+  statusPill.hidden = false;
+  updateStatus();
+  showHintRotation();
+}
+function exitToTitle(){
+  state.mode = null;
+  state.scene = null;
+  titleScreen.classList.remove("hidden");
+  backBtn.hidden = true;
+  statusPill.hidden = true;
+  hintEl.classList.remove("show");
+}
+
+backBtn.addEventListener("click", exitToTitle);
+document.querySelectorAll(".modebtn").forEach(b=>{
+  b.addEventListener("click", ()=>{
+    ensureAudio();
+    playPick();
+    startMode(b.dataset.mode);
+  });
+});
+langBtn.addEventListener("click", ()=>{
+  LANG = LANG==="ja" ? "en" : "ja";
+  applyI18n();
+  if(state.mode) updateStatus();
+});
+
+/* ---------- Status / hints ---------- */
+function setStatus(text){
+  statusPill.innerHTML = text;
+}
+function updateStatus(){
+  if(!state.mode) return;
+  const T = I18N[LANG];
+  if(state.mode==="free"){
+    setStatus(T.statusFree);
+  } else if(state.mode==="match"){
+    if(state.matchOK){
+      setStatus(`${T.statusMatchOK} <span class="stars">${"⭐".repeat(state.level)}</span>`);
+    } else {
+      setStatus(`${T.statusMatchPre} <span class="stars">${"⭐".repeat(state.level)}</span>`);
+    }
+  } else if(state.mode==="hide"){
+    if(state.hideTimer > 0 && state.hideTimer < 3000){
+      const left = Math.max(1, Math.ceil((3000 - state.hideTimer)/1000));
+      setStatus(`${T.statusHide[1].replace("{n}", left)} <span class="stars">${"⭐".repeat(state.level)}</span>`);
+    } else if(state.hideTimer === 0){
+      setStatus(`${T.statusHidePre} <span class="stars">${"⭐".repeat(state.level)}</span>`);
+    } else {
+      setStatus(`${T.statusHide[2]} <span class="stars">${"⭐".repeat(state.level)}</span>`);
+    }
+  }
+}
+function showHintRotation(){
+  state.hints.timer = 0;
+  state.hints.idx = 0;
+  rotateHint();
+}
+function rotateHint(){
+  const T = I18N[LANG];
+  const arr = state.mode==="free" ? T.hintFree : state.mode==="match" ? T.hintMatch : T.hintHide;
+  if(!arr) return;
+  hintEl.textContent = arr[state.hints.idx % arr.length];
+  hintEl.classList.add("show");
+  state.hints.idx++;
+  setTimeout(()=>hintEl.classList.remove("show"), 4200);
+}
+
+/* Reward animation */
+function showReward(){
+  const T = I18N[LANG];
+  const w = T.rewardWords[(Math.random()*T.rewardWords.length)|0];
+  rewardEl.textContent = "⭐ " + w;
+  rewardEl.classList.add("show");
+  spawnReward();
+  playReward();
+  setTimeout(()=>rewardEl.classList.remove("show"), 1100);
+  state.flashCelebration = 800;
+}
+
+/* check match: compare current sun pos to target */
+function checkMatch(){
+  if(!state.scene || !state.scene.targetSun) return;
+  if(state.matchOK) return;
+  const target = {x: state.scene.targetSun.xR*W, y: state.scene.targetSun.yR*H};
+  const d = sunDistanceR(state.sun, target);
+  // Threshold: ~6% of viewport diagonal
+  if(d < 0.06){
+    state.matchOK = true;
+    state.level++;
+    showReward();
+    playMatch();
+    if(state.level >= state.totalLevels){
+      // All cleared!
+      setTimeout(()=>{
+        setStatus(I18N[LANG].levelDone);
+        state.cleared = true;
+      }, 600);
+    } else {
+      setTimeout(()=>{
+        state.scene = buildScene("match", state.level);
+        state.matchOK = false;
+        state.sun.x = W*0.55;
+        state.sun.y = H*0.30;
+        updateStatus();
+        rotateHint();
+      }, 1200);
+    }
+    updateStatus();
+  }
+}
+
+/* hide-mode: accumulate hide timer */
+function tickHide(dt){
+  if(!state.scene || !state.scene.moleX) return;
+  if(state.cleared) return;
+  if(state.scene._inShadow){
+    state.hideTimer += dt;
+    if(state.hideTimer >= 3000){
+      // success
+      state.level++;
+      showReward();
+      state.hideTimer = 0;
+      if(state.level >= state.totalLevels){
+        setTimeout(()=>{
+          setStatus(I18N[LANG].levelDone);
+          state.cleared = true;
+        }, 400);
+      } else {
+        setTimeout(()=>{
+          state.scene = buildScene("hide", state.level);
+          state.sun.x = W*0.55;
+          state.sun.y = H*0.30;
+          updateStatus();
+          rotateHint();
+        }, 1100);
+      }
+      updateStatus();
+    } else if(state.hideTimer > 100){
+      // fine-grained status update
+      updateStatus();
+    }
+  } else {
+    if(state.hideTimer > 0){
+      state.hideTimer = Math.max(0, state.hideTimer - dt*0.6); // slow decay
+      if(state.hideTimer < 100){ state.hideTimer = 0; updateStatus(); }
+    }
+  }
+}
+
+/* ---------- Render loop ---------- */
+let lastT = 0, hintRotateAccum = 0;
+function frame(t){
+  const dt = lastT ? t - lastT : 16;
+  lastT = t;
+
+  ctx.clearRect(0,0,W,H);
+  drawSky();
+  drawClouds();
+  drawBirds(dt);
+  drawGround();
+
+  if(state.scene){
+    if(state.mode==="match" && !state.cleared){
+      drawTargetShadow(state.scene);
+    }
+    drawShadows(state.scene);
+    for(const obj of state.scene.objects){
+      drawObject(obj);
+    }
+    if(state.mode==="hide"){
+      drawMole(state.scene);
+    }
+  }
+  drawSun();
+  drawParticles(dt);
+
+  // Mode tick
+  if(state.mode==="match" && !state.cleared) checkMatch();
+  if(state.mode==="hide") tickHide(dt);
+
+  // Rotate hints every 8s
+  if(state.mode){
+    hintRotateAccum += dt;
+    if(hintRotateAccum > 8000){
+      hintRotateAccum = 0;
+      rotateHint();
+    }
+  }
+  if(state.flashCelebration > 0){
+    state.flashCelebration = Math.max(0, state.flashCelebration - dt);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Demo capture support (for hub GIF) ----------
+   ?demo=free|match|hide&sx=0..1&sy=0..1[&clean=1] locks the sun and hides UI. */
+function applyDemoParams(){
+  try{
+    const p = new URLSearchParams(window.location.search);
+    const m = p.get("demo");
+    if(!m) return;
+    startMode(m);
+    const sx = parseFloat(p.get("sx"));
+    const sy = parseFloat(p.get("sy"));
+    if(!isNaN(sx) && !isNaN(sy)){
+      state.sun.x = Math.max(state.sun.r+4, Math.min(W - state.sun.r - 4, sx * W));
+      state.sun.y = Math.max(state.sun.r+4, Math.min(state.groundY - state.sun.r - 30, sy * H));
+    }
+    if(p.get("clean")==="1"){
+      const tb = document.querySelector(".topbar"); if(tb) tb.style.display="none";
+      statusPill.style.visibility="hidden";
+      hintEl.style.display="none";
+      // Force-hide title screen instantly (no transition) for clean capture
+      titleScreen.style.transition="none";
+      titleScreen.style.display="none";
+    }
+    if(p.get("level")){
+      const lv = parseInt(p.get("level"),10)||0;
+      state.level = lv;
+      state.scene = buildScene(m, lv);
+    }
+  }catch(e){}
+}
+
+/* ---------- Init ---------- */
+applyI18n();
+resize();
+requestAnimationFrame(frame);
+applyDemoParams();
+
+/* Prevent unwanted gestures on iOS */
+["gesturestart","gesturechange","gestureend"].forEach(e=>{
+  document.addEventListener(e, ev=>ev.preventDefault());
+});
+document.addEventListener("dblclick", ev=>ev.preventDefault());
+</script>
+</body>
+</html>
